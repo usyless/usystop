@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="force_stop_selected"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_stop"
+        android:shortcutShortLabel="@string/shortcut_short_label"
+        android:shortcutLongLabel="@string/shortcut_long_label"
+        android:shortcutDisabledMessage="@string/shortcut_disabled_message">
+        <intent
+            android:action="uk.usyless.usystop.action.FORCE_STOP"
+            android:targetPackage="uk.usyless.usystop"
+            android:targetClass="uk.usyless.usystop.service.ForceStopShortcutActivity" />
+    </shortcut>
+</shortcuts>

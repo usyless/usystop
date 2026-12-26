@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">UsyStop</string>
+    <string name="accessibility_service_label">UsyStop Force Stop</string>
+    <string name="accessibility_service_description">Force stops your selected apps on demand when triggered from the UsyStop launcher shortcut or app UI. Subscribes to zero accessibility events and does nothing while idle.</string>
+    <string name="shortcut_short_label">Force stop</string>
+    <string name="shortcut_long_label">Force stop selected apps</string>
+    <string name="shortcut_disabled_message">UsyStop shortcut unavailable</string>
+</resources>

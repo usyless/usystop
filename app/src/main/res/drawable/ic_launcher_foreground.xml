@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clean octagon ring matching UsySnap's mint palette -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,27 L65,27 L81,43 L81,65 L65,81 L43,81 L27,65 L27,43 Z"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:strokeColor="#D9F9EC" />
+    <!-- Bright mint rounded stop core -->
+    <path
+        android:fillColor="#6FFFD0"
+        android:pathData="M46,43 L62,43 A3,3 0 0,1 65,46 L65,62 A3,3 0 0,1 62,65 L46,65 A3,3 0 0,1 43,62 L43,46 A3,3 0 0,1 46,43 Z" />
+</vector>
