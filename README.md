@@ -18,6 +18,14 @@ A minimal, Android 17–only, Material 3 Expressive utility for the **OPPO Find 
 
 ---
 
+## Screenshot
+
+<p align="center">
+  <img src="assets/usystop.jpg" alt="UsyStop screen" width="260" />
+</p>
+
+---
+
 ## Key Architecture & Efficiency Principles
 
 - **Zero Android Permissions**: Declares **zero `<uses-permission>` entries** in `AndroidManifest.xml` — no `INTERNET`, no `QUERY_ALL_PACKAGES` (uses narrow `<queries>` for `ACTION_MAIN`/`CATEGORY_LAUNCHER` apps), no `SYSTEM_ALERT_WINDOW`, no `FOREGROUND_SERVICE`, no `POST_NOTIFICATIONS`.
