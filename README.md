@@ -105,7 +105,7 @@ Instead of using a generic debug/test signing key, generate your own private PKC
    - `RELEASE_KEY_PASSWORD` — your key password
 
 ### GitHub Actions
-Trigger **Actions → Android Release Build → Run workflow** manually to run unit tests and build the signed release APK artifact (`apk-release`).
+Trigger **Actions → Android Release Build → Run workflow** manually to run unit tests and build the signed release APK artifact (`apk-release`). If the signing secrets are not configured, CI outputs an unsigned release APK (`apk-release-unsigned`, `*-release-unsigned.apk`) instead of a debug-signed APK.
 
 ---
 
