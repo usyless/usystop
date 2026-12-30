@@ -63,8 +63,8 @@ jobs:
             exit 1
           fi
 
-      - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest
+      - name: Run Unit Tests & Lint
+        run: ./gradlew testDebugUnitTest lintDebug
 
       - name: Build Release APK
         env:
@@ -109,6 +109,22 @@ jobs:
               exit 1
             fi
             echo "Verified unsigned release APK: ${apks[0]}"
+          fi
+
+      - name: Verify Zero Android Permissions
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+          apks=(release/*.apk)
+          if [ ! -f "${apks[0]}" ]; then
+            echo "::error::Expected release APK in release/, none found."
+            exit 1
+          fi
+          perms=$("$AAPT2" dump permissions "${apks[0]}")
+          echo "$perms"
+          unexpected=$(echo "$perms" | grep '^uses-permission:' | grep -v "name='uk.usyless.usystop.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'" || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::Unexpected Android permissions declared: $unexpected"
+            exit 1
           fi
 
       - name: Get app version

@@ -8,34 +8,56 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uk.usyless.usystop.service.ForceStopAccessibilityService
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
 data class SetupStatus(
     val hasAccessibility: Boolean,
+    val isAccessibilityStuck: Boolean = false,
     val deviceSummary: String,
 )
 
 object SetupChecker {
 
-    fun check(context: Context): SetupStatus = SetupStatus(
-        hasAccessibility = isAccessibilityServiceEnabled(context),
-        deviceSummary = deviceSummary(),
-    )
+    @Volatile
+    private var cachedDeviceSummary: String? = null
 
-    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+    fun quickDeviceSummary(): String =
+        cachedDeviceSummary ?: "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}"
+
+    fun checkFast(context: Context): SetupStatus {
+        val bound = isAccessibilityServiceBound(context)
+        val stuck = !bound && isListedInSecureSettings(context)
+        return SetupStatus(
+            hasAccessibility = bound,
+            isAccessibilityStuck = stuck,
+            deviceSummary = quickDeviceSummary(),
+        )
+    }
+
+    suspend fun loadDeviceSummary(): String {
+        cachedDeviceSummary?.let { return it }
+        return withContext(Dispatchers.IO) {
+            cachedDeviceSummary ?: computeDeviceSummary().also { cachedDeviceSummary = it }
+        }
+    }
+
+    fun isAccessibilityServiceBound(context: Context): Boolean {
         val am = context.getSystemService(AccessibilityManager::class.java) ?: return false
         val expected = ComponentName(context, ForceStopAccessibilityService::class.java)
         val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-        if (enabledServices.any {
-                it.resolveInfo?.serviceInfo?.let { si ->
-                    si.packageName == expected.packageName && si.name == expected.className
-                } == true
-            }
-        ) {
-            return true
+        return enabledServices.any {
+            it.resolveInfo?.serviceInfo?.let { si ->
+                si.packageName == expected.packageName && si.name == expected.className
+            } == true
         }
+    }
+
+    fun isListedInSecureSettings(context: Context): Boolean {
+        val expected = ComponentName(context, ForceStopAccessibilityService::class.java)
         val flat = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
@@ -43,7 +65,7 @@ object SetupChecker {
         return flat.split(':').any { ComponentName.unflattenFromString(it) == expected }
     }
 
-    fun deviceSummary(): String {
+    private fun computeDeviceSummary(): String {
         val market = getProp("ro.vendor.oplus.market.name")
             .ifEmpty { getProp("ro.product.marketname") }
             .ifEmpty { "${Build.MANUFACTURER} ${Build.MODEL}" }
@@ -54,8 +76,17 @@ object SetupChecker {
     }
 
     private fun getProp(name: String): String = runCatching {
-        val process = ProcessBuilder("getprop", name).start()
-        BufferedReader(InputStreamReader(process.inputStream)).use { it.readLine()?.trim().orEmpty() }
+        val process = ProcessBuilder("getprop", name)
+            .redirectErrorStream(true)
+            .start()
+        try {
+            process.outputStream.close()
+            BufferedReader(InputStreamReader(process.inputStream)).use {
+                it.readLine()?.trim().orEmpty()
+            }
+        } finally {
+            process.destroy()
+        }
     }.getOrDefault("")
 
     fun accessibilitySettingsIntent(): Intent =

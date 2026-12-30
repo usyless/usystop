@@ -4,12 +4,18 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import uk.usyless.usystop.data.SelectedAppsStore
+import uk.usyless.usystop.service.ForceStopNodeMatcher
 import uk.usyless.usystop.system.InstalledAppsRepository
 import uk.usyless.usystop.system.LaunchableApp
 import uk.usyless.usystop.system.SetupChecker
@@ -53,24 +59,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val iconLoader = AppIconLoader(application)
 
+    private val persistMutex = Mutex()
+    private var pendingPersistJob: Job? = null
+    private var loadAppsJob: Job? = null
+    private var hasCompletedInitialLoad = false
+
     private val _uiState = MutableStateFlow(
         UsyStopUiState(
-            setupStatus = SetupChecker.check(application),
+            setupStatus = SetupChecker.checkFast(application),
         ),
     )
     val uiState: StateFlow<UsyStopUiState> = _uiState.asStateFlow()
 
     init {
-        loadAppsAndSelection()
+        loadDeviceSummaryAsync()
+        loadAppsAndSelection(showSpinner = true)
     }
 
-    fun refreshStatus() {
-        val status = SetupChecker.check(getApplication())
+    fun onResume() {
+        val status = SetupChecker.checkFast(getApplication())
         _uiState.update { it.copy(setupStatus = status) }
-    }
-
-    fun reloadApps() {
-        loadAppsAndSelection()
+        if (hasCompletedInitialLoad) {
+            loadAppsAndSelection(showSpinner = false)
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -86,12 +97,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePackage(packageName: String) {
-        val updated = LinkedHashSet(_uiState.value.selectedPackages)
-        if (!updated.add(packageName)) {
-            updated.remove(packageName)
+        var snapshot: Set<String> = emptySet()
+        _uiState.update { current ->
+            val updated = LinkedHashSet(current.selectedPackages)
+            if (!updated.add(packageName)) {
+                updated.remove(packageName)
+            }
+            snapshot = updated
+            current.copy(selectedPackages = updated)
         }
-        _uiState.update { it.copy(selectedPackages = updated) }
-        persistSelection(updated)
+        persistSelection(snapshot)
     }
 
     fun clearSelection() {
@@ -100,21 +115,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistSelection(empty)
     }
 
-    private fun loadAppsAndSelection() {
+    fun restoreSelection(packages: Set<String>) {
+        val restored = LinkedHashSet(packages)
+        _uiState.update { it.copy(selectedPackages = restored) }
+        persistSelection(restored)
+    }
+
+    fun flushSelectionBeforeForceStop(onReady: () -> Unit) {
+        val job = pendingPersistJob
+        if (job == null || job.isCompleted) {
+            onReady()
+            return
+        }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingApps = true) }
+            job.join()
+            onReady()
+        }
+    }
+
+    private fun loadDeviceSummaryAsync() {
+        viewModelScope.launch {
+            val summary = SetupChecker.loadDeviceSummary()
+            _uiState.update {
+                it.copy(setupStatus = it.setupStatus.copy(deviceSummary = summary))
+            }
+        }
+    }
+
+    private fun loadAppsAndSelection(showSpinner: Boolean) {
+        loadAppsJob?.cancel()
+        loadAppsJob = viewModelScope.launch {
+            if (showSpinner) {
+                _uiState.update { it.copy(isLoadingApps = true) }
+            }
             val app = getApplication<Application>()
+            pendingPersistJob?.join()
             val installed = InstalledAppsRepository.loadLaunchableApps(app)
-            val installedSet = installed.mapTo(HashSet(installed.size)) { it.packageName }
-            val saved = SelectedAppsStore.load(app)
-            // Keep only still-installed packages so uninstalled apps never linger in the batch.
-            val pruned = saved.filterTo(LinkedHashSet()) { it in installedSet }
+            val saved = withContext(Dispatchers.IO) { SelectedAppsStore.load(app) }
+            val selfPackage = app.packageName
+
+            // Prune only genuinely uninstalled apps (or self/Settings), never temporarily
+            // disabled/archived apps or when a transient query returns empty.
+            val pruned = if (installed.isEmpty()) {
+                saved
+            } else {
+                val launchableSet = installed.mapTo(HashSet(installed.size)) { it.packageName }
+                withContext(Dispatchers.IO) {
+                    saved.filterTo(LinkedHashSet()) { pkg ->
+                        pkg != selfPackage &&
+                            pkg != ForceStopNodeMatcher.SETTINGS_PACKAGE &&
+                            (pkg in launchableSet || InstalledAppsRepository.isPackageInstalled(app, pkg))
+                    }
+                }
+            }
             if (pruned.size != saved.size) {
                 persistSelection(pruned)
             }
+            hasCompletedInitialLoad = true
             _uiState.update {
                 it.copy(
-                    setupStatus = SetupChecker.check(app),
+                    setupStatus = SetupChecker.checkFast(app),
                     apps = installed,
                     selectedPackages = pruned,
                     isLoadingApps = false,
@@ -125,13 +185,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun persistSelection(packages: Set<String>) {
         val snapshot = packages.toList()
-        viewModelScope.launch(Dispatchers.IO) {
-            SelectedAppsStore.save(getApplication(), snapshot)
+        val previousJob = pendingPersistJob
+        pendingPersistJob = viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            previousJob?.join()
+            persistMutex.withLock {
+                SelectedAppsStore.save(getApplication(), snapshot)
+            }
         }
     }
 
     override fun onCleared() {
         iconLoader.clear()
-        super.onCleared()
     }
 }

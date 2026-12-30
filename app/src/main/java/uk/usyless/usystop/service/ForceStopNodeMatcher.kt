@@ -75,18 +75,23 @@ object ForceStopNodeMatcher {
 
     /**
      * Checks whether the currently displayed App Info `app_name` belongs to the target package
-     * rather than a stale screen from the previous package in the batch.
+     * rather than a stale screen from the previous package (or a previously timed-out package)
+     * in the batch.
      */
     fun isTargetAppDisplayed(
         displayedAppName: String?,
         expectedLabel: String,
         previousDisplayedName: String?,
         isFirstApp: Boolean,
+        excludedNames: Set<String> = emptySet(),
     ): Boolean {
         val displayed = displayedAppName?.trim().orEmpty()
         if (displayed.isEmpty()) return false
         val expected = expectedLabel.trim()
         if (displayed.equals(expected, ignoreCase = true)) return true
+
+        val isExcluded = excludedNames.any { displayed.equals(it.trim(), ignoreCase = true) }
+        if (isExcluded) return false
 
         // If moving from app N to app N+1 and the header changed away from the previous app,
         // accept it even if Settings formatted the label slightly differently.
@@ -94,5 +99,23 @@ object ForceStopNodeMatcher {
             return !displayed.equals(previousDisplayedName.trim(), ignoreCase = true)
         }
         return false
+    }
+
+    /**
+     * Fallback check for the very first app in a batch if Settings formats the label slightly
+     * differently from PackageManager. Rejects any app that was already open before the batch
+     * started.
+     */
+    fun isFirstAppFallbackAcceptable(
+        displayedAppName: String?,
+        initialDisplayedName: String?,
+    ): Boolean {
+        val displayed = displayedAppName?.trim().orEmpty()
+        if (displayed.isEmpty()) return false
+        val initial = initialDisplayedName?.trim().orEmpty()
+        if (initial.isNotEmpty() && displayed.equals(initial, ignoreCase = true)) {
+            return false
+        }
+        return true
     }
 }

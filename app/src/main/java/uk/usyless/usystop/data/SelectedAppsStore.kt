@@ -1,6 +1,7 @@
 package uk.usyless.usystop.data
 
 import android.content.Context
+import android.os.Process
 import java.io.File
 
 /**
@@ -13,7 +14,9 @@ import java.io.File
 object SelectedAppsStore {
 
     private const val FILE_NAME = "selected_packages.txt"
-    private const val TEMP_FILE_NAME = "selected_packages.txt.tmp"
+    private const val TEMP_FILE_PREFIX = "selected_packages.txt.tmp."
+
+    private val writeLock = Any()
 
     fun load(context: Context): LinkedHashSet<String> {
         val file = File(context.filesDir, FILE_NAME)
@@ -23,15 +26,19 @@ object SelectedAppsStore {
     }
 
     fun save(context: Context, packages: Collection<String>) {
-        val normalized = normalize(packages)
-        val dir = context.filesDir
-        if (!dir.exists()) dir.mkdirs()
-        val temp = File(dir, TEMP_FILE_NAME)
-        val target = File(dir, FILE_NAME)
-        temp.writeText(serialize(normalized), Charsets.UTF_8)
-        if (!temp.renameTo(target)) {
-            target.writeText(serialize(normalized), Charsets.UTF_8)
-            temp.delete()
+        val serialized = serialize(packages)
+        synchronized(writeLock) {
+            val dir = context.filesDir
+            if (!dir.exists()) {
+                dir.mkdirs()
+            }
+            val temp = File(dir, "$TEMP_FILE_PREFIX${Process.myPid()}")
+            val target = File(dir, FILE_NAME)
+            temp.writeText(serialized, Charsets.UTF_8)
+            if (!temp.renameTo(target)) {
+                target.writeText(serialized, Charsets.UTF_8)
+                temp.delete()
+            }
         }
     }
 

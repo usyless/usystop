@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uk.usyless.usystop.service.ForceStopNodeMatcher
 
 data class LaunchableApp(
     val packageName: String,
@@ -29,7 +30,12 @@ object InstalledAppsRepository {
             for (info in resolveInfos) {
                 val appInfo = info.activityInfo?.applicationInfo ?: continue
                 val pkg = appInfo.packageName ?: continue
-                if (pkg == selfPackage || byPackage.containsKey(pkg)) continue
+                if (pkg == selfPackage ||
+                    pkg == ForceStopNodeMatcher.SETTINGS_PACKAGE ||
+                    byPackage.containsKey(pkg)
+                ) {
+                    continue
+                }
 
                 val label = info.loadLabel(pm).toString().trim()
                     .ifEmpty { appInfo.loadLabel(pm).toString().trim() }
@@ -49,4 +55,16 @@ object InstalledAppsRepository {
                     .thenBy { it.packageName },
             )
         }
+
+    /**
+     * Checks whether [packageName] is still installed (including disabled or archived apps)
+     * so temporarily disabled/frozen apps aren't silently pruned from the saved selection.
+     */
+    fun isPackageInstalled(context: Context, packageName: String): Boolean = runCatching {
+        context.packageManager.getApplicationInfo(
+            packageName,
+            PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_ARCHIVED_PACKAGES),
+        )
+        true
+    }.getOrDefault(false)
 }

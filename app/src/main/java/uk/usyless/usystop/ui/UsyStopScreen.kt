@@ -3,22 +3,25 @@ package uk.usyless.usystop.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -34,6 +37,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,10 +58,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import uk.usyless.usystop.R
 import uk.usyless.usystop.system.LaunchableApp
 import uk.usyless.usystop.system.SetupChecker
@@ -67,21 +78,42 @@ fun UsyStopScreen(
     onToggleShowSystemApps: () -> Unit,
     onTogglePackage: (String) -> Unit,
     onClearSelection: () -> Unit,
+    onRestoreSelection: (Set<String>) -> Unit,
     onForceStopNow: () -> Unit,
 ) {
     val context = LocalContext.current
+    val layoutDirection = LocalLayoutDirection.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var showSetupGuide by rememberSaveable { mutableStateOf(false) }
-    val visibleApps = state.visibleApps
+
+    val visibleApps = remember(
+        state.apps,
+        state.selectedPackages,
+        state.searchQuery,
+        state.filter,
+        state.showSystemApps,
+    ) {
+        state.visibleApps
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { innerPadding ->
+        val contentPadding = PaddingValues(
+            start = innerPadding.calculateStartPadding(layoutDirection) + 20.dp,
+            top = innerPadding.calculateTopPadding() + 16.dp,
+            end = innerPadding.calculateEndPadding(layoutDirection) + 20.dp,
+            bottom = innerPadding.calculateBottomPadding() + 16.dp,
+        )
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Header
@@ -106,7 +138,27 @@ fun UsyStopScreen(
                     selectedCount = state.selectedCount,
                     accessibilityReady = state.setupStatus.hasAccessibility,
                     onForceStopNow = onForceStopNow,
-                    onClearSelection = onClearSelection,
+                    onClearSelection = {
+                        val previousSelection = state.selectedPackages.toSet()
+                        if (previousSelection.isEmpty()) return@HeroForceStopCard
+                        onClearSelection()
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val label = if (previousSelection.size == 1) {
+                                "Cleared 1 app"
+                            } else {
+                                "Cleared ${previousSelection.size} apps"
+                            }
+                            val result = snackbarHostState.showSnackbar(
+                                message = label,
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                onRestoreSelection(previousSelection)
+                            }
+                        }
+                    },
                 )
             }
 
@@ -115,6 +167,7 @@ fun UsyStopScreen(
                 item(key = "setup_card", contentType = "setup_card") {
                     AccessibilitySetupCard(
                         isEnabled = state.setupStatus.hasAccessibility,
+                        isStuck = state.setupStatus.isAccessibilityStuck,
                         onOpenAppInfo = {
                             try {
                                 context.startActivity(SetupChecker.appDetailsIntent(context))
@@ -393,7 +446,7 @@ private fun HeroForceStopCard(
                     FilledTonalButton(onClick = onClearSelection) {
                         Icon(
                             painter = painterResource(R.drawable.ic_delete),
-                            contentDescription = "Clear list",
+                            contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -408,6 +461,7 @@ private fun HeroForceStopCard(
 @Composable
 private fun AccessibilitySetupCard(
     isEnabled: Boolean,
+    isStuck: Boolean,
     onOpenAppInfo: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onDismissGuide: (() -> Unit)?,
@@ -449,7 +503,11 @@ private fun AccessibilitySetupCard(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = if (isEnabled) "Accessibility Setup" else "Enable Accessibility Service",
+                        text = when {
+                            isEnabled -> "Accessibility Setup"
+                            isStuck -> "Restart Accessibility Service"
+                            else -> "Enable Accessibility Service"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -462,8 +520,12 @@ private fun AccessibilitySetupCard(
             }
 
             Text(
-                text = "1. For sideloaded APKs, open App Info → ⋮ (top right) → Allow restricted settings.\n" +
-                    "2. Open Accessibility → Downloaded apps → UsyStop Force Stop and turn it on.",
+                text = if (!isEnabled && isStuck) {
+                    "UsyStop is turned on in Accessibility settings, but Android stopped running the service. Open Accessibility → Downloaded apps → UsyStop Force Stop and toggle it off and back on."
+                } else {
+                    "1. For sideloaded APKs, open App Info → ⋮ (top right) → Allow restricted settings.\n" +
+                        "2. Open Accessibility → Downloaded apps → UsyStop Force Stop and turn it on."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
 
@@ -504,11 +566,11 @@ private fun AppPickerRow(
 ) {
     val iconSizeDp = 40.dp
     val iconSizePx = with(LocalDensity.current) { iconSizeDp.roundToPx() }
-    var iconBitmap by remember(app.packageName) {
-        mutableStateOf<ImageBitmap?>(iconLoader.peek(app.packageName))
+    var iconBitmap by remember(app.packageName, iconSizePx) {
+        mutableStateOf<ImageBitmap?>(iconLoader.peek(app.packageName, iconSizePx))
     }
 
-    LaunchedEffect(app.packageName) {
+    LaunchedEffect(app.packageName, iconSizePx) {
         if (iconBitmap == null) {
             iconBitmap = iconLoader.load(app.packageName, iconSizePx)
         }
@@ -527,7 +589,11 @@ private fun AppPickerRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onToggle),
+            .toggleable(
+                value = selected,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            ),
         shape = RoundedCornerShape(20.dp),
         color = rowColor,
     ) {

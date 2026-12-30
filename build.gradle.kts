@@ -3,8 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
 }
 
-val appVersionName = "1.0.0"
-val appVersionCode = 1
+val appVersionName = "1.0.1"
+val appVersionCode = 2
 
 extra.set("appVersionName", appVersionName)
 extra.set("appVersionCode", appVersionCode)

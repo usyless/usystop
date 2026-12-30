@@ -69,4 +69,61 @@ class ForceStopNodeMatcherTest {
             ),
         )
     }
+
+    @Test
+    fun targetAppDisplayedRejectsLateRenderedTimedOutApp() {
+        assertFalse(
+            ForceStopNodeMatcher.isTargetAppDisplayed(
+                displayedAppName = "Spotify",
+                expectedLabel = "Discord",
+                previousDisplayedName = "Greggs",
+                isFirstApp = false,
+                excludedNames = setOf("Spotify"),
+            ),
+        )
+        // Exact match for the actual target still succeeds even if previously excluded.
+        assertTrue(
+            ForceStopNodeMatcher.isTargetAppDisplayed(
+                displayedAppName = "Discord",
+                expectedLabel = "Discord",
+                previousDisplayedName = "Greggs",
+                isFirstApp = false,
+                excludedNames = setOf("Spotify", "Discord"),
+            ),
+        )
+    }
+
+    @Test
+    fun firstAppFallbackRejectsAlreadyOpenSettingsApp() {
+        assertFalse(
+            ForceStopNodeMatcher.isFirstAppFallbackAcceptable(
+                displayedAppName = "Chrome",
+                initialDisplayedName = "Chrome",
+            ),
+        )
+        assertFalse(
+            ForceStopNodeMatcher.isFirstAppFallbackAcceptable(
+                displayedAppName = "  chrome  ",
+                initialDisplayedName = "Chrome",
+            ),
+        )
+        assertTrue(
+            ForceStopNodeMatcher.isFirstAppFallbackAcceptable(
+                displayedAppName = "Spotify",
+                initialDisplayedName = "Chrome",
+            ),
+        )
+        assertTrue(
+            ForceStopNodeMatcher.isFirstAppFallbackAcceptable(
+                displayedAppName = "Spotify",
+                initialDisplayedName = null,
+            ),
+        )
+        assertFalse(
+            ForceStopNodeMatcher.isFirstAppFallbackAcceptable(
+                displayedAppName = "   ",
+                initialDisplayedName = null,
+            ),
+        )
+    }
 }

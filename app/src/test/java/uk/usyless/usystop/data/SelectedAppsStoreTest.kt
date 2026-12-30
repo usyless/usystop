@@ -31,4 +31,12 @@ class SelectedAppsStoreTest {
     fun serializeEmptyReturnsEmptyString() {
         assertEquals("", SelectedAppsStore.serialize(emptyList()))
     }
+
+    @Test
+    fun roundTripPreservesSortedUniquePackages() {
+        val original = listOf("com.example.z", "com.example.a", "com.example.m", "com.example.a")
+        val serialized = SelectedAppsStore.serialize(original)
+        val parsed = SelectedAppsStore.parse(serialized)
+        assertEquals(listOf("com.example.a", "com.example.m", "com.example.z"), parsed.toList())
+    }
 }

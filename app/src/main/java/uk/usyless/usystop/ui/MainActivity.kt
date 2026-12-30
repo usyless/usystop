@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
                     onToggleShowSystemApps = viewModel::toggleShowSystemApps,
                     onTogglePackage = viewModel::togglePackage,
                     onClearSelection = viewModel::clearSelection,
+                    onRestoreSelection = viewModel::restoreSelection,
                     onForceStopNow = { triggerForceStopFromUi() },
                 )
             }
@@ -38,15 +39,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshStatus()
+        viewModel.onResume()
     }
 
     private fun triggerForceStopFromUi() {
-        val intent = Intent(this, ForceStopShortcutActivity::class.java).apply {
-            action = ForceStopShortcutActivity.ACTION_FORCE_STOP
-            putExtra(ForceStopShortcutActivity.EXTRA_RETURN_HOME, false)
-            addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        viewModel.flushSelectionBeforeForceStop {
+            val intent = Intent(this, ForceStopShortcutActivity::class.java).apply {
+                action = ForceStopShortcutActivity.ACTION_FORCE_STOP
+                putExtra(ForceStopShortcutActivity.EXTRA_RETURN_HOME, false)
+                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+            startActivity(intent)
         }
-        startActivity(intent)
     }
 }

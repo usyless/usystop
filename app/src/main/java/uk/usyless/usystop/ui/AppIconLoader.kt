@@ -15,16 +15,20 @@ class AppIconLoader(private val appContext: Context) {
 
     private val cache = LruCache<String, ImageBitmap>(96)
 
-    fun peek(packageName: String): ImageBitmap? = cache.get(packageName)
+    private fun cacheKey(packageName: String, sizePx: Int): String = "$packageName@$sizePx"
+
+    fun peek(packageName: String, sizePx: Int): ImageBitmap? = cache.get(cacheKey(packageName, sizePx))
 
     suspend fun load(packageName: String, sizePx: Int): ImageBitmap? {
-        cache.get(packageName)?.let { return it }
+        val key = cacheKey(packageName, sizePx)
+        cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             runCatching {
                 val drawable = appContext.packageManager.getApplicationIcon(packageName)
-                val bitmap = drawable.toBitmap(width = sizePx, height = sizePx)
+                val isolated = drawable.constantState?.newDrawable()?.mutate() ?: drawable.mutate()
+                val bitmap = isolated.toBitmap(width = sizePx, height = sizePx)
                 val image = bitmap.asImageBitmap()
-                cache.put(packageName, image)
+                cache.put(key, image)
                 image
             }.getOrNull()
         }
